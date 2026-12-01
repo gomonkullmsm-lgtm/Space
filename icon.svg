@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#1a1a3e"/>
+      <stop offset="100%" stop-color="#050514"/>
+    </radialGradient>
+    <linearGradient id="ship" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#00ffff"/>
+      <stop offset="100%" stop-color="#0088aa"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="110" fill="url(#bg)"/>
+  <g fill="#fff">
+    <circle cx="80" cy="90" r="3" opacity=".85"/>
+    <circle cx="430" cy="150" r="4" opacity=".6"/>
+    <circle cx="120" cy="400" r="2" opacity=".7"/>
+    <circle cx="400" cy="420" r="3" opacity=".5"/>
+    <circle cx="380" cy="80" r="2" opacity=".9"/>
+    <circle cx="150" cy="220" r="2.5" opacity=".6"/>
+    <circle cx="60" cy="280" r="2" opacity=".7"/>
+    <circle cx="450" cy="280" r="2.5" opacity=".6"/>
+  </g>
+  <polygon points="256,120 330,370 256,325 182,370" fill="url(#ship)" stroke="#00ffff" stroke-width="4"/>
+  <circle cx="256" cy="275" r="14" fill="#fff" opacity=".9"/>
+  <circle cx="256" cy="275" r="7" fill="#00ffff"/>
+  <circle cx="100" cy="300" r="22" fill="#6a5a4a" stroke="#8a7a6a" stroke-width="3"/>
+  <circle cx="435" cy="355" r="16" fill="#6a5a4a" stroke="#8a7a6a" stroke-width="3"/>
+</svg>
