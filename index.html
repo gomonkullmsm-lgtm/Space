@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#050514">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Cosmic Drift</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:100%;height:100%;overflow:hidden;background:#050514;
+  font-family:'Courier New',monospace;user-select:none;-webkit-user-select:none;
+  touch-action:none;-webkit-tap-highlight-color:transparent}
+canvas{display:block}
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+  background:rgba(5,5,20,.85);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  z-index:10;transition:opacity .3s}
+#overlay.hidden{opacity:0;pointer-events:none}
+.overlay-content{text-align:center;color:#fff;padding:20px;max-width:90vw}
+#overlay-title{font-size:clamp(28px,8vw,52px);color:#00ffff;letter-spacing:4px;
+  text-shadow:0 0 20px #00ffff,0 0 40px #00ffff;margin-bottom:20px;animation:pulse 2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.7}}
+#overlay-text{font-size:clamp(13px,4vw,17px);line-height:1.6;margin-bottom:30px;color:#ccc}
+#overlay-text b{color:#00ffff}
+#overlay-btn{font-family:inherit;font-size:clamp(16px,5vw,22px);font-weight:bold;
+  padding:15px 45px;background:transparent;color:#00ffff;border:2px solid #00ffff;
+  border-radius:10px;cursor:pointer;letter-spacing:3px;transition:all .2s;
+  text-shadow:0 0 10px #00ffff;
+  box-shadow:0 0 20px rgba(0,255,255,.3),inset 0 0 20px rgba(0,255,255,.1)}
+#overlay-btn:hover{background:#00ffff;color:#050514;box-shadow:0 0 30px #00ffff}
+#overlay-btn:active{transform:scale(.95)}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="overlay">
+  <div class="overlay-content">
+    <h1 id="overlay-title">COSMIC DRIFT</h1>
+    <p id="overlay-text"></p>
+    <button id="overlay-btn">ИГРАТЬ</button>
+  </div>
+</div>
+<script>
+'use strict';
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let W, H;
+function resize(){ W = canvas.width = innerWidth; H = canvas.height = innerHeight; }
+addEventListener('resize', resize); resize();
+
+let state = 'menu', score = 0, time = 0, difficulty = 1;
+let highScore = +(localStorage.getItem('cosmicDriftHS') || 0);
+
+const player = { x: W/2, y: H-100, r: 16, tx: W/2, ty: H-100, trail: [] };
+let asteroids = [], stars = [], particles = [];
+
+function setTarget(x, y){ player.tx = x; player.ty = y; }
+canvas.addEventListener('mousemove', e => setTarget(e.clientX, e.clientY));
+canvas.addEventListener('touchstart', e => { const t = e.touches[0]; setTarget(t.clientX, t.clientY); }, {passive:true});
+canvas.addEventListener('touchmove', e => { e.preventDefault(); const t = e.touches[0]; setTarget(t.clientX, t.clientY); }, {passive:false});
+
+const bgStars = [];
+for (let i = 0; i < 120; i++) bgStars.push({
+  x: Math.random()*W, y: Math.random()*H, r: Math.random()*1.5+.3,
+  speed: Math.random()*.5+.2, tw: Math.random()*Math.PI*2
+});
+
+function makeAsteroidShape(r){
+  const pts = [], n = 8 + Math.floor(Math.random()*4);
+  for (let i = 0; i < n; i++) pts.push({ a: i/n*Math.PI*2, r: r*(.75+Math.random()*.5) });
+  return pts;
+}
+
+function spawnAsteroid(){
+  const size = 15 + Math.random()*25;
+  asteroids.push({
+    x: Math.random()*W, y: -size,
+    vx: (Math.random()-.5)*2,
+    vy: 1.5 + Math.random()*1.5 + difficulty*.35,
+    r: size, rot: 0, rotSpeed: (Math.random()-.5)*.05,
+    points: makeAsteroidShape(size)
+  });
+}
+function spawnStar(){
+  stars.push({
+    x: Math.random()*W, y: -20,
+    vx: (Math.random()-.5)*1, vy: 1 + Math.random()*1.5,
+    r: 11, pulse: Math.random()*Math.PI*2
+  });
+}
+function burst(x, y, color, count = 15){
+  for (let i = 0; i < count; i++){
+    const a = Math.random()*Math.PI*2, s = Math.random()*4+1;
+    particles.push({ x, y, vx: Math.cos(a)*s, vy: Math.sin(a)*s,
+      life: 1, color, r: Math.random()*3+1 });
+  }
+}
+
+let spawnTimer = 0, starTimer = 0;
+
+function update(dt){
+  time += dt;
+  difficulty = 1 + time/15000;
+
+  for (const s of bgStars){
+    s.y += s.speed*(1 + difficulty*.3);
+    s.tw += dt*.003;
+    if (s.y > H){ s.y = 0; s.x = Math.random()*W; }
+  }
+  if (state !== 'playing') return;
+
+  player.x += (player.tx - player.x)*.18;
+  player.y += (player.ty - player.y)*.18;
+  player.x = Math.max(player.r, Math.min(W-player.r, player.x));
+  player.y = Math.max(player.r, Math.min(H-player.r, player.y));
+
+  player.trail.push({ x: player.x, y: player.y, life: 1 });
+  if (player.trail.length > 15) player.trail.shift();
+  for (const t of player.trail) t.life -= .05;
+
+  spawnTimer -= dt;
+  if (spawnTimer <= 0){ spawnAsteroid(); spawnTimer = Math.max(200, 1000 - difficulty*80); }
+
+  starTimer -= dt;
+  if (starTimer <= 0){ spawnStar(); starTimer = 1500 + Math.random()*1500; }
+
+  for (let i = asteroids.length-1; i >= 0; i--){
+    const a = asteroids[i];
+    a.x += a.vx; a.y += a.vy; a.rot += a.rotSpeed;
+    if (state === 'playing'){
+      const dx = a.x - player.x, dy = a.y - player.y;
+      if (Math.hypot(dx, dy) < a.r + player.r*.7){
+        burst(player.x, player.y, '#ff3366', 30);
+        burst(a.x, a.y, '#ff8800', 20);
+        state = 'gameover';
+        if (score > highScore){
+          highScore = score;
+          localStorage.setItem('cosmicDriftHS', highScore);
+        }
+        showGameOver();
+      }
+    }
+    if (a.y > H + a.r) asteroids.splice(i, 1);
+  }
+
+  for (let i = stars.length-1; i >= 0; i--){
+    const s = stars[i];
+    s.x += s.vx; s.y += s.vy; s.pulse += dt*.01;
+    if (Math.hypot(s.x-player.x, s.y-player.y) < s.r + player.r + 8){
+      score += 10;
+      burst(s.x, s.y, '#ffdd00', 15);
+      stars.splice(i, 1);
+      continue;
+    }
+    if (s.y > H + s.r) stars.splice(i, 1);
+  }
+
+  for (let i = particles.length-1; i >= 0; i--){
+    const p = particles[i];
+    p.x += p.vx; p.y += p.vy; p.vy += .1; p.life -= .02;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+  score += Math.floor(dt/100);
+}
+
+function drawStar(cx, cy, spikes, outerR, innerR){
+  let rot = -Math.PI/2;
+  const step = Math.PI/spikes;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - outerR);
+  for (let i = 0; i < spikes; i++){
+    let x = cx + Math.cos(rot)*outerR, y = cy + Math.sin(rot)*outerR;
+    ctx.lineTo(x, y); rot += step;
+    x = cx + Math.cos(rot)*innerR; y = cy + Math.sin(rot)*innerR;
+    ctx.lineTo(x, y); rot += step;
+  }
+  ctx.closePath();
+}
+
+function render(){
+  ctx.fillStyle = '#050514';
+  ctx.fillRect(0, 0, W, H);
+
+  for (const s of bgStars){
+    const a = .5 + Math.sin(s.tw)*.5;
+    ctx.fillStyle = `rgba(255,255,255,${a*.8})`;
+    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI*2); ctx.fill();
+  }
+
+  for (const p of particles){
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r*p.life, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  for (const s of stars){
+    const glow = 1 + Math.sin(s.pulse)*.3;
+    ctx.save();
+    ctx.translate(s.x, s.y);
+    ctx.shadowColor = '#ffdd00';
+    ctx.shadowBlur = 20*glow;
+    ctx.fillStyle = '#ffdd00';
+    drawStar(0, 0, 5, s.r, s.r/2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  for (const a of asteroids){
+    ctx.save();
+    ctx.translate(a.x, a.y);
+    ctx.rotate(a.rot);
+    ctx.fillStyle = '#6a5a4a';
+    ctx.strokeStyle = '#8a7a6a';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    a.points.forEach((p, i) => {
+      const x = Math.cos(p.a)*p.r, y = Math.sin(p.a)*p.r;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+
+  for (const t of player.trail){
+    if (t.life <= 0) continue;
+    ctx.globalAlpha = t.life*.5;
+    ctx.fillStyle = '#00ffff';
+    ctx.beginPath(); ctx.arc(t.x, t.y, player.r*t.life*.7, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  if (state === 'playing'){
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.shadowColor = '#00ffff';
+    ctx.shadowBlur = 15;
+    ctx.fillStyle = '#00ffff';
+    ctx.beginPath();
+    ctx.moveTo(0, -player.r);
+    ctx.lineTo(player.r*.8, player.r);
+    ctx.lineTo(0, player.r*.5);
+    ctx.lineTo(-player.r*.8, player.r);
+    ctx.closePath(); ctx.fill();
+    ctx.restore();
+  }
+
+  ctx.shadowColor = '#00ffff';
+  ctx.shadowBlur = 10;
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 22px "Courier New",monospace';
+  ctx.textAlign = 'left';
+  ctx.fillText('ОЧКИ: ' + score, 20, 40);
+  ctx.fillStyle = '#ffaa00';
+  ctx.shadowColor = '#ffaa00';
+  ctx.fillText('РЕКОРД: ' + highScore, 20, 72);
+  ctx.shadowBlur = 0;
+}
+
+let last = performance.now();
+function loop(now){
+  const dt = Math.min(now - last, 50);
+  last = now;
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+const overlay = document.getElementById('overlay');
+const oTitle = document.getElementById('overlay-title');
+const oText = document.getElementById('overlay-text');
+const oBtn = document.getElementById('overlay-btn');
+
+function startGame(){
+  state = 'playing'; score = 0; time = 0; difficulty = 1;
+  asteroids = []; stars = []; particles = [];
+  player.x = W/2; player.y = H-100;
+  player.tx = W/2; player.ty = H-100;
+  player.trail = [];
+  spawnTimer = 0; starTimer = 1000;
+  overlay.classList.add('hidden');
+}
+function showGameOver(){
+  oTitle.textContent = 'ИГРА ОКОНЧЕНА';
+  oText.innerHTML = `Очки: <b>${score}</b><br>Рекорд: <b>${highScore}</b>`;
+  oBtn.textContent = 'ЕЩЁ РАЗ';
+  overlay.classList.remove('hidden');
+}
+oBtn.addEventListener('click', startGame);
+
+oText.innerHTML = 'Управляй кораблём мышью или пальцем.<br>Собирай звёзды ⭐ и уклоняйся от астероидов ☄️';
+
+if ('serviceWorker' in navigator){
+  addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(console.error));
+}
+</script>
+</body>
+</html>
